@@ -42,9 +42,10 @@ type Device struct {
 	ScsiDeviceParameters
 	IscsiDeviceParameters
 
-	BackingFile string
-	BSType      string
-	BSOpts      string
+	BackingFile    string
+	BSType         string
+	BSOpts         string
+	WriteCacheSync bool
 
 	targetID int
 
@@ -123,11 +124,22 @@ func (dev *Device) CreateTarget() (err error) {
 	if err := iscsi.SetLunThinProvisioning(dev.targetID, TargetLunID); err != nil {
 		return err
 	}
-	// Longhorn reads and writes data with direct io rather than buffer io, so
-	// the write cache is actually disabled in the implementation.
-	// Explicitly disable the write cache for meeting the SCSI specification.
-	if err := iscsi.DisableWriteCache(dev.targetID, TargetLunID); err != nil {
-		return err
+	// Enable write-back cache (WCE=1) only when both the caller (engine/replicas)
+	// and tgtd support forwarding SYNCHRONIZE_CACHE and FUA to replica fsync.
+	// Otherwise keep write cache disabled (WCE=0).
+	if dev.WriteCacheSync {
+		if err := iscsi.EnableWriteCache(dev.targetID, TargetLunID); err != nil {
+			logrus.WithError(err).Warnf("go-iscsi-helper: tgtd does not support sync_cache on target %v; keeping write cache disabled (WCE=0)", dev.Target)
+			if err := iscsi.DisableWriteCache(dev.targetID, TargetLunID); err != nil {
+				return err
+			}
+		} else {
+			logrus.Infof("go-iscsi-helper: enabled write-back cache (WCE=1) with sync_cache on target %v", dev.Target)
+		}
+	} else {
+		if err := iscsi.DisableWriteCache(dev.targetID, TargetLunID); err != nil {
+			return err
+		}
 	}
 	if err := iscsi.BindInitiator(dev.targetID, "ALL"); err != nil {
 		return err

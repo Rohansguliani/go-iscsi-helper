@@ -128,6 +128,16 @@ func DisableWriteCache(tid int, lun int) error {
 	return UpdateLun(tid, lun, map[string]string{"mode_page": "8:0:18:0x10:0:0xff:0xff:0:0:0xff:0xff:0xff:0xff:0x80:0x14:0:0:0:0:0:0"})
 }
 
+// EnableWriteCache enables SYNCHRONIZE_CACHE/FUA forwarding on tgtd and sets WCE=1
+// on Caching Mode Page (08h). Fails on older tgtd binaries that do not support
+// sync_cache, so callers never advertise a write-back cache that tgtd cannot flush.
+func EnableWriteCache(tid int, lun int) error {
+	if err := UpdateLun(tid, lun, map[string]string{"sync_cache": "1"}); err != nil {
+		return err
+	}
+	return UpdateLun(tid, lun, map[string]string{"mode_page": "8:0:18:0x14:0:0xff:0xff:0:0:0xff:0xff:0xff:0xff:0x80:0x14:0:0:0:0:0:0"})
+}
+
 // DeleteLun will remove a LUN from an target
 func DeleteLun(tid int, lun int) error {
 	opts := []string{

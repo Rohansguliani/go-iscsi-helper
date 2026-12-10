@@ -33,6 +33,7 @@ type LonghornDevice struct {
 	scsiTimeout               int64
 	iscsiAbortTimeout         int64
 	iscsiTargetRequestTimeout int64
+	writeCacheSync            bool
 
 	scsiDevice *iscsidev.Device
 	// deviceReady is set only after iSCSI discovery and createDev() both
@@ -49,6 +50,7 @@ type DeviceService interface {
 	Enabled() bool
 
 	InitDevice() error
+	SetWriteCacheSync(enabled bool)
 	Start() error
 	StartInitiatorAndWaitForDeviceReady() error
 	Shutdown() error
@@ -104,9 +106,21 @@ func (d *LonghornDevice) initScsiDevice() error {
 	if err != nil {
 		return err
 	}
+	scsiDev.WriteCacheSync = d.writeCacheSync
 	d.scsiDevice = scsiDev
 
 	return nil
+}
+
+// SetWriteCacheSync toggles opt-in write-back caching (WCE=1 with tgtd sync_cache=1)
+// before Start creates the target.
+func (d *LonghornDevice) SetWriteCacheSync(enabled bool) {
+	d.Lock()
+	defer d.Unlock()
+	d.writeCacheSync = enabled
+	if d.scsiDevice != nil {
+		d.scsiDevice.WriteCacheSync = enabled
+	}
 }
 
 func (d *LonghornDevice) Start() error {
